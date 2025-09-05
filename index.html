@@ -1,0 +1,1689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LiDAR Data Visualizer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.0/papaparse.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: white;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        .container {
+            display: grid;
+            grid-template-columns: 300px 1fr 300px;
+            grid-template-rows: 60px 1fr 40px;
+            height: 100vh;
+            gap: 1px;
+            background: rgba(0, 0, 0, 0.1);
+        }
+
+        .header {
+            grid-column: 1 / -1;
+            background: rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .header h1 {
+            font-size: 24px;
+            font-weight: 300;
+            color: #fff;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .header .status {
+            margin-left: auto;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #4CAF50;
+            box-shadow: 0 0 10px rgba(76, 175, 80, 0.5);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .left-panel, .right-panel {
+            background: rgba(0, 0, 0, 0.2);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        .main-view {
+            background: rgba(0, 0, 0, 0.1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .panel-section {
+            margin-bottom: 25px;
+        }
+
+        .panel-section h3 {
+            font-size: 14px;
+            font-weight: 600;
+            color: #fff;
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 8px;
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        .control-group label {
+            display: block;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.8);
+            margin-bottom: 5px;
+        }
+
+        .control-group input[type="range"] {
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 2px;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        .control-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            background: #4CAF50;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        .control-group select, .control-group input[type="file"] {
+            width: 100%;
+            padding: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            color: white;
+            font-size: 12px;
+        }
+
+        .control-group select option {
+            background: #2a5298;
+            color: white;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 10px;
+            background: linear-gradient(135deg, #4CAF50, #45a049);
+            border: none;
+            border-radius: 6px;
+            color: white;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(76, 175, 80, 0.3);
+        }
+
+        .btn.secondary {
+            background: linear-gradient(135deg, #FF9800, #F57C00);
+        }
+
+        .btn.secondary:hover {
+            box-shadow: 0 4px 12px rgba(255, 152, 0, 0.3);
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .stat-card {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 10px;
+            border-radius: 6px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .stat-value {
+            font-size: 16px;
+            font-weight: 600;
+            color: #4CAF50;
+        }
+
+        .stat-label {
+            font-size: 10px;
+            color: rgba(255, 255, 255, 0.7);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .footer {
+            grid-column: 1 / -1;
+            background: rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.7);
+        }
+
+        #canvas3d {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .view-controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+            z-index: 100;
+        }
+
+        .view-btn {
+            padding: 8px 16px;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 20px;
+            color: white;
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .view-btn:hover, .view-btn.active {
+            background: rgba(76, 175, 80, 0.3);
+            border-color: #4CAF50;
+        }
+
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            z-index: 1000;
+            backdrop-filter: blur(5px);
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-top: 3px solid #4CAF50;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 10px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .file-drop-zone {
+            border: 2px dashed rgba(255, 255, 255, 0.3);
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+            margin-bottom: 15px;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .file-drop-zone:hover {
+            border-color: #4CAF50;
+            background: rgba(76, 175, 80, 0.1);
+        }
+
+        .file-drop-zone.dragover {
+            border-color: #4CAF50;
+            background: rgba(76, 175, 80, 0.2);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>LiDAR Data Visualizer</h1>
+            <div class="status">
+                <span>Ready</span>
+                <div class="status-indicator"></div>
+            </div>
+        </div>
+
+        <div class="left-panel">
+            <div class="panel-section">
+                <h3>Data Input</h3>
+                <div class="file-drop-zone" id="dropZone">
+                    <div>📁 Drop CSV LiDAR files here</div>
+                    <div style="font-size: 10px; margin-top: 5px; opacity: 0.7;">
+                        Format: angle, distance (polar coordinates)
+                    </div>
+                </div>
+                <div class="control-group">
+                    <input type="file" id="fileInput" accept=".csv,.txt" multiple>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <h3>Demo</h3>
+                <div class="control-group" style="font-size: 11px; opacity: 0.8; margin-bottom: 8px;">
+                    Load a built-in sample scan to try the viewer without a file.
+                </div>
+                <button class="btn secondary" onclick="loadDemoData()">Load Demo Data</button>
+            </div>
+
+            <div class="panel-section">
+                <h3>Point Cloud Controls</h3>
+                <div class="control-group">
+                    <label>Point Size: <span id="pointSizeValue">1.0</span></label>
+                    <input type="range" id="pointSize" min="0.1" max="5.0" step="0.1" value="1.0">
+                </div>
+                <div class="control-group">
+                    <label>Density: <span id="densityValue">100%</span></label>
+                    <input type="range" id="density" min="1" max="100" value="100">
+                </div>
+                <div class="control-group">
+                    <label>Color Mode</label>
+                    <select id="colorMode">
+                        <option value="height">Height-based</option>
+                        <option value="intensity">Intensity</option>
+                        <option value="classification">Classification</option>
+                        <option value="distance">Distance</option>
+                        <option value="uniform">Uniform</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <h3>Polar Coordinate Settings</h3>
+                <div class="control-group">
+                    <label>Angle Unit</label>
+                    <select id="angleUnit">
+                        <option value="degrees">Degrees</option>
+                        <option value="radians">Radians</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label>Zero Angle Direction</label>
+                    <select id="zeroDirection">
+                        <option value="east">East (0°)</option>
+                        <option value="north">North (90°)</option>
+                        <option value="west">West (180°)</option>
+                        <option value="south">South (270°)</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label>Rotation Direction</label>
+                    <select id="rotationDir">
+                        <option value="ccw">Counter-Clockwise</option>
+                        <option value="cw">Clockwise</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label>Distance Unit</label>
+                    <select id="distanceUnit">
+                        <option value="meters">Meters</option>
+                        <option value="feet">Feet</option>
+                        <option value="cm">Centimeters</option>
+                        <option value="mm">Millimeters</option>
+                    </select>
+                </div>
+            </div>
+            <div class="panel-section">
+                <h3>Filtering</h3>
+                <div class="control-group">
+                    <label>Distance Range</label>
+                    <div style="display: flex; gap: 5px; align-items: center;">
+                        <input type="number" id="minDistance" placeholder="Min" style="width: 45%; padding: 4px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: white; font-size: 11px;">
+                        <span style="font-size: 10px;">to</span>
+                        <input type="number" id="maxDistance" placeholder="Max" style="width: 45%; padding: 4px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: white; font-size: 11px;">
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label>Angle Range</label>
+                    <div style="display: flex; gap: 5px; align-items: center;">
+                        <input type="number" id="minAngle" placeholder="Min" style="width: 45%; padding: 4px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: white; font-size: 11px;">
+                        <span style="font-size: 10px;">to</span>
+                        <input type="number" id="maxAngle" placeholder="Max" style="width: 45%; padding: 4px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: white; font-size: 11px;">
+                    </div>
+                </div>
+                <button class="btn secondary" onclick="applyFilters()" style="margin-top: 10px;">Apply Filters</button>
+            </div>
+        </div>
+
+        <div class="main-view">
+            <div class="view-controls">
+                <button class="view-btn active" onclick="setView('3d')">3D View</button>
+                <button class="view-btn" onclick="setView('top')">Top View</button>
+                <button class="view-btn" onclick="setView('side')">Side View</button>
+                <button class="view-btn" onclick="setView('front')">Front View</button>
+            </div>
+            <canvas id="canvas3d"></canvas>
+            <div class="loading-overlay" id="loadingOverlay" style="display: none;">
+                <div class="spinner"></div>
+                <div>Processing LiDAR data...</div>
+            </div>
+        </div>
+
+        <div class="right-panel">
+            <div class="panel-section">
+                <h3>Statistics</h3>
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-value" id="pointCount">0</div>
+                        <div class="stat-label">Points</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="fileSize">0 MB</div>
+                        <div class="stat-label">File Size</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="minZ">0.0</div>
+                        <div class="stat-label">Min Height</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="maxZ">0.0</div>
+                        <div class="stat-label">Max Height</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <h3>Analysis Tools</h3>
+                <button class="btn secondary" onclick="calculateDTM()">Generate DTM</button>
+                <button class="btn secondary" onclick="classifyPoints()">Auto Classify</button>
+                <button class="btn secondary" onclick="detectObjects()">Object Detection</button>
+                <button class="btn secondary" onclick="measureDistance()">Distance Tool</button>
+            </div>
+
+            <div class="panel-section">
+                <h3>Cycle Navigation</h3>
+                <div class="control-group" style="display: flex; gap: 8px; align-items: center;">
+                    <button class="view-btn" style="flex: 0 0 auto;" onclick="prevCycle()">⬅ Prev</button>
+                    <div id="cycleLabel" style="flex: 1; text-align: center; font-size: 12px; opacity: 0.9;">Cycle 0/0</div>
+                    <button class="view-btn" style="flex: 0 0 auto;" onclick="nextCycle()">Next ➡</button>
+                </div>
+                <div class="control-group" style="margin-top: 10px; display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center;">
+                    <button id="autoPlayBtn" class="btn" style="grid-column: 1 / -1;" onclick="toggleAutoPlay()">▶ Play</button>
+                    <label for="autoPlaySpeed">Speed (cycles/sec): <span id="autoPlaySpeedValue">2.0</span></label>
+                    <input type="range" id="autoPlaySpeed" min="0.1" max="10" step="0.1" value="2">
+                    <label style="grid-column: 1 / -1; display: flex; align-items: center; gap: 8px;">
+                        <input type="checkbox" id="autoPlayLoop" checked>
+                        Loop when reaching last cycle
+                    </label>
+                </div>
+                <div class="control-group" style="margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center;">
+                    <label style="grid-column: 1 / -1; display: flex; align-items: center; gap: 8px;">
+                        <input type="checkbox" id="showHistory" checked>
+                        Show previous cycles
+                    </label>
+                    <label for="historyDepth">History depth: <span id="historyDepthValue">1</span></label>
+                    <input type="range" id="historyDepth" min="0" max="5" step="1" value="1">
+                    <label for="historyOpacity">History opacity: <span id="historyOpacityValue">0.25</span></label>
+                    <input type="range" id="historyOpacity" min="0" max="1" step="0.05" value="0.25">
+                    <label for="historyColor">History color</label>
+                    <input type="color" id="historyColor" value="#ffcc00">
+                </div>
+                <div style="font-size: 10px; opacity: 0.7; margin-top: 6px;">Tip: Use Left/Right arrow keys to navigate cycles.</div>
+            </div>
+
+            <div class="panel-section">
+                <h3>Mapping (2D)</h3>
+                <div class="control-group" style="display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center;">
+                    <button id="mapToggleBtn" class="btn" style="grid-column: 1 / -1;" onclick="toggleMapping()">Start Mapping</button>
+                    <label for="mapResolution">Resolution (m): <span id="mapResolutionValue">0.10</span></label>
+                    <input type="range" id="mapResolution" min="0.02" max="0.50" step="0.01" value="0.10">
+                    <label for="mapKeepSec">Keep duration (s): <span id="mapKeepSecValue">0</span></label>
+                    <input type="range" id="mapKeepSec" min="0" max="600" step="10" value="0">
+                    <label for="mapOpacity">Map opacity: <span id="mapOpacityValue">0.60</span></label>
+                    <input type="range" id="mapOpacity" min="0" max="1" step="0.05" value="0.60">
+                    <label for="mapColor">Map color</label>
+                    <input type="color" id="mapColor" value="#00ffff">
+                    <label for="mapMinConf">Min confidence: <span id="mapMinConfValue">0</span></label>
+                    <input type="range" id="mapMinConf" min="0" max="255" step="1" value="0">
+                    <label for="mapMinHits">Min hits to show: <span id="mapMinHitsValue">2</span></label>
+                    <input type="range" id="mapMinHits" min="1" max="10" step="1" value="2">
+                    <label for="mapNeighbor">Neighbor filter (min): <span id="mapNeighborValue">2</span></label>
+                    <input type="range" id="mapNeighbor" min="0" max="8" step="1" value="2">
+                    <label>Distance gate (m)</label>
+                    <div style="display: flex; gap: 6px;">
+                        <input type="number" id="mapMinDistance" placeholder="Min" step="0.1" style="width: 100%; padding: 6px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: white; font-size: 11px;">
+                        <input type="number" id="mapMaxDistance" placeholder="Max" step="0.1" style="width: 100%; padding: 6px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: white; font-size: 11px;">
+                    </div>
+                    <button class="btn secondary" style="grid-column: 1 / -1;" onclick="clearMap()">Clear Map</button>
+                </div>
+                <div style="font-size: 10px; opacity: 0.7; margin-top: 6px;">Tip: Use Top View for a 2D map perspective.</div>
+            </div>
+
+            <div class="panel-section">
+                <h3>Export</h3>
+                <div class="control-group">
+                    <label>Export Format</label>
+                    <select id="exportFormat">
+                        <option value="las">LAS</option>
+                        <option value="pcd">PCD</option>
+                        <option value="xyz">XYZ</option>
+                        <option value="ply">PLY</option>
+                        <option value="csv">CSV</option>
+                    </select>
+                </div>
+                <button class="btn" onclick="exportData()">Export Data</button>
+                <button class="btn secondary" onclick="exportImage()">Export Image</button>
+            </div>
+
+            <div class="panel-section">
+                <h3>Camera Controls</h3>
+                <button class="btn secondary" onclick="resetCamera()">Reset View</button>
+                <button class="btn secondary" onclick="fitToData()">Fit to Data</button>
+                <div class="control-group">
+                    <label>Field of View: <span id="fovValue">75°</span></label>
+                    <input type="range" id="fov" min="10" max="120" value="75">
+                </div>
+                <div class="control-group" style="margin-top: 8px;">
+                    <label style="display: flex; align-items: center; gap: 8px;">
+                        <input type="checkbox" id="mode2D">
+                        2D Mode (Orthographic Top-Down)
+                    </label>
+                </div>
+                <div class="control-group">
+                    <label>2D Zoom: <span id="orthoSizeValue">200</span></label>
+                    <input type="range" id="orthoSize" min="20" max="800" step="10" value="200">
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <div>LiDAR Visualizer v2.0 | Ready for data processing</div>
+            <div id="performance">FPS: 60 | Memory: 0 MB</div>
+        </div>
+    </div>
+
+    <script>
+        // Three.js setup
+    let scene, camera, renderer, controls;
+    let orthoCamera = null;
+    let pointCloud;
+    let currentData = null;
+    let originalPolarData = null;
+    let cycles = [];
+    let currentCycleIndex = -1; // -1 indicates no cycle selection
+    let lastLoadedFile = null;
+    let autoPlayTimer = null;
+    // 2D mapping state
+    let mappingEnabled = false;
+    let mapGrid = new Map(); // key "ix,iy" -> { ts, count }
+    let mapMesh = null;
+        let isMouseDown = false;
+        let mousePos = { x: 0, y: 0 };
+
+        function initThreeJS() {
+            const canvas = document.getElementById('canvas3d');
+            const container = canvas.parentElement;
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a1628);
+            
+            camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 10000);
+            camera.position.set(50, 50, 50);
+            
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            
+            // Simple orbit controls implementation
+            setupControls();
+            
+            // Add grid
+            const gridHelper = new THREE.GridHelper(200, 20, 0x444444, 0x222222);
+            scene.add(gridHelper);
+            
+            // Add axes helper
+            const axesHelper = new THREE.AxesHelper(20);
+            scene.add(axesHelper);
+            
+            // Add lights
+            const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+            scene.add(ambientLight);
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(50, 50, 50);
+            scene.add(directionalLight);
+            
+            animate();
+        }
+
+        function enable2DMode(enabled) {
+            const container = document.querySelector('.main-view');
+            if (enabled) {
+                if (!orthoCamera) {
+                    const size = parseFloat(document.getElementById('orthoSize').value) || 200;
+                    const aspect = container.clientWidth / container.clientHeight;
+                    orthoCamera = new THREE.OrthographicCamera(-size*aspect, size*aspect, size, -size, -10000, 10000);
+                    orthoCamera.position.set(0, 500, 0);
+                    orthoCamera.up.set(0, 0, -1);
+                    orthoCamera.lookAt(0, 0, 0);
+                }
+                camera = orthoCamera;
+            } else {
+                // Return to perspective
+                const aspect = container.clientWidth / container.clientHeight;
+                if (!(camera instanceof THREE.PerspectiveCamera)) {
+                    camera = new THREE.PerspectiveCamera(parseInt(document.getElementById('fov').value) || 75, aspect, 0.1, 10000);
+                    camera.position.set(50, 50, 50);
+                    camera.lookAt(0, 0, 0);
+                } else {
+                    camera.aspect = aspect;
+                    camera.updateProjectionMatrix();
+                }
+            }
+        }
+
+        function polarToCartesian(angle, distance, angleUnit = 'degrees', zeroDir = 'east', rotDir = 'ccw') {
+            // Convert angle to radians if needed
+            let angleRad = angleUnit === 'degrees' ? angle * Math.PI / 180 : angle;
+            
+            // Adjust for zero direction
+            switch(zeroDir) {
+                case 'north': angleRad += Math.PI / 2; break;
+                case 'west': angleRad += Math.PI; break;
+                case 'south': angleRad += 3 * Math.PI / 2; break;
+            }
+            
+            // Adjust for rotation direction
+            if (rotDir === 'cw') {
+                angleRad = -angleRad;
+            }
+            
+            const x = distance * Math.cos(angleRad);
+            const y = distance * Math.sin(angleRad);
+            const z = 0; // 2D LiDAR data, z is typically 0 or elevation
+            
+            return { x, y, z };
+        }
+
+        function convertDistanceUnit(distance, unit) {
+            switch(unit) {
+                case 'feet': return distance * 0.3048;
+                case 'cm': return distance * 0.01;
+                case 'mm': return distance * 0.001;
+                default: return distance; // meters
+            }
+        }
+
+        function parseCSVData(csvText) {
+            // Detect if the file has a header row (contains any letters)
+            const firstLine = (csvText.split(/\r?\n/).find(l => l.trim().length) || '').trim();
+            const hasHeader = /[a-zA-Z]/.test(firstLine);
+
+            return new Promise((resolve, reject) => {
+                Papa.parse(csvText, {
+                    header: hasHeader,
+                    skipEmptyLines: true,
+                    dynamicTyping: true,
+                    complete: function(results) {
+                        if (results.errors.length > 0) {
+                            console.warn('CSV parsing warnings:', results.errors);
+                        }
+
+                        if (!results.data || results.data.length === 0) {
+                            reject(new Error('No data found in CSV file'));
+                            return;
+                        }
+
+                        // Shared settings
+                        const settings = {
+                            angleUnit: document.getElementById('angleUnit').value,
+                            zeroDirection: document.getElementById('zeroDirection').value,
+                            rotationDir: document.getElementById('rotationDir').value,
+                            distanceUnit: document.getElementById('distanceUnit').value
+                        };
+
+                        const points = [];
+                        const colors = [];
+                        const polarPoints = [];
+                        let minDistance = Infinity, maxDistance = -Infinity;
+                        let minIntensity = Infinity, maxIntensity = -Infinity;
+
+                        if (hasHeader) {
+                            const data = results.data;
+                            // Auto-detect column names
+                            const headers = Object.keys(data[0]).map(h => ('' + h).toLowerCase().trim());
+                            let angleCol = null, distanceCol = null, intensityCol = null;
+
+                            for (const header of headers) {
+                                if (header.includes('angle') || header.includes('theta') || header.includes('bearing') || header.includes('azimuth') || header === 'a') {
+                                    angleCol = Object.keys(data[0])[headers.indexOf(header)];
+                                    break;
+                                }
+                            }
+                            for (const header of headers) {
+                                if (header.includes('distance') || header.includes('range') || header.includes('radius') || header === 'r' || header === 'd') {
+                                    distanceCol = Object.keys(data[0])[headers.indexOf(header)];
+                                    break;
+                                }
+                            }
+                            for (const header of headers) {
+                                if (header.includes('intensity') || header.includes('strength') || header.includes('power') || header === 'i') {
+                                    intensityCol = Object.keys(data[0])[headers.indexOf(header)];
+                                    break;
+                                }
+                            }
+
+                            if (!angleCol || !distanceCol) {
+                                const columns = Object.keys(data[0]);
+                                angleCol = columns[0];
+                                distanceCol = columns[1];
+                                if (columns.length > 2) intensityCol = columns[2];
+                            }
+
+                            console.log(`Detected columns - Angle: ${angleCol}, Distance: ${distanceCol}, Intensity: ${intensityCol || 'none'}`);
+
+                            for (const row of data) {
+                                const angle = parseFloat(row[angleCol]);
+                                const distance = parseFloat(row[distanceCol]);
+                                const intensity = intensityCol != null ? parseFloat(row[intensityCol]) : distance;
+                                if (isNaN(angle) || isNaN(distance)) continue;
+
+                                const distanceMeters = convertDistanceUnit(distance, settings.distanceUnit);
+                                const cart = polarToCartesian(angle, distanceMeters, settings.angleUnit, settings.zeroDirection, settings.rotationDir);
+                                points.push(cart.x, cart.y, cart.z);
+
+                                polarPoints.push({ angle, distance, intensity: isNaN(intensity) ? 0 : intensity });
+                                minDistance = Math.min(minDistance, distanceMeters);
+                                maxDistance = Math.max(maxDistance, distanceMeters);
+                                if (!isNaN(intensity)) {
+                                    minIntensity = Math.min(minIntensity, intensity);
+                                    maxIntensity = Math.max(maxIntensity, intensity);
+                                }
+                            }
+                        } else {
+                            // Headerless logs (e.g., [timestamp,angle,distance[,intensity]] or [angle,distance[,intensity]])
+                            const rows = results.data; // array of arrays
+                            const sample = rows[0];
+                            let angleIdx, distIdx, intensityIdx = null;
+
+                            if (sample.length >= 3 && typeof sample[0] === 'number' && sample[0] > 1e8) {
+                                // Likely epoch timestamp first
+                                angleIdx = 1; distIdx = 2; intensityIdx = sample.length > 3 ? 3 : null;
+                            } else if (sample.length >= 3 && typeof sample[0] === 'number' && sample[0] >= -360 && sample[0] <= 720) {
+                                // Common case: [angle, distance, confidence]
+                                angleIdx = 0; distIdx = 1; intensityIdx = 2;
+                            } else if (sample.length === 2) {
+                                // [angle, distance]
+                                angleIdx = 0; distIdx = 1;
+                            } else {
+                                // Fallback heuristics
+                                const looksLikeAngle0 = typeof sample[0] === 'number' && sample[0] >= -360 && sample[0] <= 720;
+                                const looksLikeAngle1 = typeof sample[1] === 'number' && sample[1] >= -360 && sample[1] <= 720;
+                                if (looksLikeAngle0) {
+                                    angleIdx = 0; distIdx = 1; intensityIdx = sample.length > 2 ? 2 : null;
+                                } else if (looksLikeAngle1) {
+                                    angleIdx = 1; distIdx = 2; intensityIdx = sample.length > 3 ? 3 : (sample.length > 2 ? 2 : null);
+                                } else {
+                                    angleIdx = 0; distIdx = 1; intensityIdx = sample.length > 2 ? 2 : null;
+                                }
+                            }
+
+                            console.log(`Detected indices - Angle: ${angleIdx}, Distance: ${distIdx}, Intensity: ${intensityIdx ?? 'none'}`);
+
+                            for (const row of rows) {
+                                if (!row || row.length < 2) continue;
+                                const angle = parseFloat(row[angleIdx]);
+                                const distance = parseFloat(row[distIdx]);
+                                const intensity = intensityIdx != null ? parseFloat(row[intensityIdx]) : distance;
+                                if (isNaN(angle) || isNaN(distance)) continue;
+
+                                const distanceMeters = convertDistanceUnit(distance, settings.distanceUnit);
+                                const cart = polarToCartesian(angle, distanceMeters, settings.angleUnit, settings.zeroDirection, settings.rotationDir);
+                                points.push(cart.x, cart.y, cart.z);
+
+                                polarPoints.push({ angle, distance, intensity: isNaN(intensity) ? 0 : intensity });
+                                minDistance = Math.min(minDistance, distanceMeters);
+                                maxDistance = Math.max(maxDistance, distanceMeters);
+                                if (!isNaN(intensity)) {
+                                    minIntensity = Math.min(minIntensity, intensity);
+                                    maxIntensity = Math.max(maxIntensity, intensity);
+                                }
+                            }
+                        }
+
+                        // Generate colors based on distance or intensity
+                        const distRange = maxDistance - minDistance;
+                        const intRange = maxIntensity - minIntensity;
+                        for (let i = 0; i < polarPoints.length; i++) {
+                            const p = polarPoints[i];
+                            const dMeters = convertDistanceUnit(p.distance, settings.distanceUnit);
+                            let colorValue;
+                            if (isFinite(intRange) && intRange > 0 && p.intensity != null && !isNaN(p.intensity)) {
+                                colorValue = (p.intensity - minIntensity) / intRange;
+                            } else if (isFinite(distRange) && distRange > 0) {
+                                colorValue = (dMeters - minDistance) / distRange;
+                            } else {
+                                colorValue = 0.5;
+                            }
+                            colorValue = Math.max(0, Math.min(1, colorValue));
+                            const r = colorValue;
+                            const g = 1 - Math.abs(colorValue - 0.5) * 2;
+                            const b = 1 - colorValue;
+                            colors.push(r, g, b);
+                        }
+
+                        resolve({
+                            positions: new Float32Array(points),
+                            colors: new Float32Array(colors),
+                            count: points.length / 3,
+                            polarData: polarPoints,
+                            minDistance: isFinite(minDistance) ? minDistance : 0,
+                            maxDistance: isFinite(maxDistance) ? maxDistance : 0,
+                            minIntensity: isFinite(minIntensity) ? minIntensity : 0,
+                            maxIntensity: isFinite(maxIntensity) ? maxIntensity : 0
+                        });
+                    },
+                    error: function(error) {
+                        reject(error);
+                    }
+                });
+            });
+        }
+
+        function setupControls() {
+            const canvas = document.getElementById('canvas3d');
+            
+            canvas.addEventListener('mousedown', (e) => {
+                isMouseDown = true;
+                mousePos.x = e.clientX;
+                mousePos.y = e.clientY;
+            });
+            
+            canvas.addEventListener('mouseup', () => {
+                isMouseDown = false;
+            });
+            
+            canvas.addEventListener('mousemove', (e) => {
+                if (!isMouseDown) return;
+                
+                const deltaX = e.clientX - mousePos.x;
+                const deltaY = e.clientY - mousePos.y;
+                
+                // Rotate camera around center
+                const spherical = new THREE.Spherical();
+                spherical.setFromVector3(camera.position);
+                
+                spherical.theta -= deltaX * 0.01;
+                spherical.phi += deltaY * 0.01;
+                spherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1, spherical.phi));
+                
+                camera.position.setFromSpherical(spherical);
+                camera.lookAt(0, 0, 0);
+                
+                mousePos.x = e.clientX;
+                mousePos.y = e.clientY;
+            });
+            
+            canvas.addEventListener('wheel', (e) => {
+                const scale = e.deltaY > 0 ? 1.1 : 0.9;
+                camera.position.multiplyScalar(scale);
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            renderer.render(scene, camera);
+            
+            // Update performance stats
+            const perfEl = document.getElementById('performance');
+            const memoryMB = (window.performance && window.performance.memory && window.performance.memory.usedJSHeapSize)
+                ? (window.performance.memory.usedJSHeapSize / 1048576).toFixed(1)
+                : '0';
+            if (perfEl) perfEl.textContent = `FPS: 60 | Memory: ${memoryMB} MB`;
+        }
+
+        function generateSampleData() {
+            showLoading(true);
+            
+            setTimeout(() => {
+                // Generate sample polar coordinate data (simulating a 360° LiDAR scan)
+                const polarPoints = [];
+                const points = [];
+                const colors = [];
+                const numPoints = 360; // One point per degree
+                
+                for (let angle = 0; angle < 360; angle++) {
+                    // Simulate varying distances (like obstacles, walls, etc.)
+                    let distance = 50 + Math.sin(angle * Math.PI / 45) * 20 + Math.random() * 10;
+                    
+                    // Add some "obstacles" at specific angles
+                    if ((angle >= 45 && angle <= 55) || (angle >= 180 && angle <= 200)) {
+                        distance = 15 + Math.random() * 5;
+                    }
+                    if (angle >= 270 && angle <= 290) {
+                        distance = 80 + Math.random() * 10;
+                    }
+                    
+                    const intensity = Math.random() * 255;
+                    polarPoints.push({ angle, distance, intensity });
+                    
+                    // Convert to cartesian
+                    const cart = polarToCartesian(angle, distance, 'degrees', 'east', 'ccw');
+                    points.push(cart.x, cart.y, cart.z);
+                    
+                    // Color based on distance
+                    const maxDist = 100;
+                    const colorValue = Math.min(distance / maxDist, 1);
+                    colors.push(
+                        colorValue,
+                        1 - Math.abs(colorValue - 0.5) * 2,
+                        1 - colorValue
+                    );
+                }
+                
+                currentData = {
+                    positions: new Float32Array(points),
+                    colors: new Float32Array(colors),
+                    count: numPoints,
+                    polarData: polarPoints,
+                    minDistance: 10,
+                    maxDistance: 90,
+                    minIntensity: 0,
+                    maxIntensity: 255
+                };
+                
+                originalPolarData = [...polarPoints];
+                lastLoadedFile = null;
+
+                // Segment into cycles and show first
+                computeCycles();
+                if (cycles.length > 0) {
+                    showCycle(0);
+                } else {
+                    createPointCloud();
+                    updateStatistics();
+                }
+                showLoading(false);
+            }, 1000);
+        }
+
+    function createPointCloud() {
+            if (!currentData) return;
+            
+            // Remove existing point cloud
+            if (pointCloud) {
+                scene.remove(pointCloud);
+            }
+            
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(currentData.positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(currentData.colors, 3));
+            
+            const material = new THREE.PointsMaterial({
+                size: parseFloat(document.getElementById('pointSize').value),
+                vertexColors: true,
+                sizeAttenuation: true
+            });
+            
+            pointCloud = new THREE.Points(geometry, material);
+            pointCloud.name = 'currentPointCloud';
+            scene.add(pointCloud);
+            
+            // Fit only on first render or when explicitly requested elsewhere
+            if (!createPointCloud.hasFittedOnce) {
+                fitToData();
+                createPointCloud.hasFittedOnce = true;
+            }
+        }
+
+        function updateStatistics(selectedFile = null) {
+            if (!currentData) return;
+            
+            document.getElementById('pointCount').textContent = currentData.count.toLocaleString();
+            
+            // Display distance statistics
+            document.getElementById('minZ').textContent = currentData.minDistance.toFixed(1) + 'm';
+            document.getElementById('maxZ').textContent = currentData.maxDistance.toFixed(1) + 'm';
+            
+            // Update labels for polar data
+            const minNode = document.querySelector('.stats-grid .stat-card:nth-child(3) .stat-label');
+            const maxNode = document.querySelector('.stats-grid .stat-card:nth-child(4) .stat-label');
+            if (minNode) minNode.textContent = 'Min Distance';
+            if (maxNode) maxNode.textContent = 'Max Distance';
+
+            // Prefer actual file size if available
+            if (selectedFile && typeof selectedFile.size === 'number') {
+                document.getElementById('fileSize').textContent = (selectedFile.size / 1048576).toFixed(2) + ' MB';
+            } else {
+                document.getElementById('fileSize').textContent = ((currentData.positions.length * 4 + currentData.colors.length * 4) / 1048576).toFixed(2) + ' MB';
+            }
+        }
+
+        function setView(viewType) {
+            document.querySelectorAll('.view-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            const distance = 100;
+            switch(viewType) {
+                case '3d':
+                    camera.position.set(distance, distance, distance);
+                    break;
+                case 'top':
+                    camera.position.set(0, distance * 2, 0);
+                    break;
+                case 'side':
+                    camera.position.set(distance * 2, 0, 0);
+                    break;
+                case 'front':
+                    camera.position.set(0, 0, distance * 2);
+                    break;
+            }
+            camera.lookAt(0, 0, 0);
+        }
+
+        function resetCamera() {
+            camera.position.set(50, 50, 50);
+            camera.lookAt(0, 0, 0);
+        }
+
+        function fitToData() {
+            if (!pointCloud) return;
+            
+            const box = new THREE.Box3().setFromObject(pointCloud);
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+            
+            const maxSize = Math.max(size.x, size.y, size.z);
+            const distance = maxSize * 2;
+            
+            camera.position.set(center.x + distance, center.y + distance, center.z + distance);
+            camera.lookAt(center);
+        }
+
+        function showLoading(show) {
+            document.getElementById('loadingOverlay').style.display = show ? 'flex' : 'none';
+        }
+
+        // Control event listeners
+        document.getElementById('pointSize').addEventListener('input', (e) => {
+            document.getElementById('pointSizeValue').textContent = e.target.value;
+            if (pointCloud) {
+                pointCloud.material.size = parseFloat(e.target.value);
+            }
+        });
+
+        document.getElementById('density').addEventListener('input', (e) => {
+            document.getElementById('densityValue').textContent = e.target.value + '%';
+        });
+
+        document.getElementById('fov').addEventListener('input', (e) => {
+            document.getElementById('fovValue').textContent = e.target.value + '°';
+            camera.fov = parseInt(e.target.value);
+            camera.updateProjectionMatrix();
+        });
+
+        // 2D mode
+        const mode2DEl = document.getElementById('mode2D');
+        const orthoSizeEl = document.getElementById('orthoSize');
+        const orthoSizeLabel = document.getElementById('orthoSizeValue');
+        mode2DEl?.addEventListener('change', (e) => {
+            enable2DMode(e.target.checked);
+        });
+        orthoSizeEl?.addEventListener('input', (e) => {
+            const val = parseFloat(e.target.value || '200');
+            if (orthoSizeLabel) orthoSizeLabel.textContent = String(val);
+            if (camera && camera.isOrthographicCamera) {
+                const container = document.querySelector('.main-view');
+                const aspect = container.clientWidth / container.clientHeight;
+                camera.left = -val * aspect;
+                camera.right = val * aspect;
+                camera.top = val;
+                camera.bottom = -val;
+                camera.updateProjectionMatrix();
+            }
+        });
+
+        // History UI events
+        const historyDepthEl = document.getElementById('historyDepth');
+        const historyOpacityEl = document.getElementById('historyOpacity');
+        const historyColorEl = document.getElementById('historyColor');
+        const showHistoryEl = document.getElementById('showHistory');
+        function refreshHistoryUI() {
+            const depthVal = parseInt(historyDepthEl?.value || '0');
+            const opVal = parseFloat(historyOpacityEl?.value || '0.25');
+            const depthLabel = document.getElementById('historyDepthValue');
+            const opLabel = document.getElementById('historyOpacityValue');
+            if (depthLabel) depthLabel.textContent = String(depthVal);
+            if (opLabel) opLabel.textContent = opVal.toFixed(2);
+        }
+        function redrawHistory() {
+            // Remove existing history clouds
+            scene.children
+                .filter(o => o.isPoints && o.name && o.name.startsWith('historyCloud_'))
+                .forEach(o => scene.remove(o));
+            // Re-add
+            addHistoryClouds();
+        }
+        showHistoryEl?.addEventListener('change', redrawHistory);
+        historyDepthEl?.addEventListener('input', () => { refreshHistoryUI(); redrawHistory(); });
+        historyOpacityEl?.addEventListener('input', () => { refreshHistoryUI(); redrawHistory(); });
+        historyColorEl?.addEventListener('input', () => { refreshHistoryUI(); redrawHistory(); });
+
+        // AutoPlay UI events
+        const autoSpeedEl = document.getElementById('autoPlaySpeed');
+        const autoSpeedLabel = document.getElementById('autoPlaySpeedValue');
+        autoSpeedEl?.addEventListener('input', () => {
+            const val = parseFloat(autoSpeedEl.value || '2');
+            if (autoSpeedLabel) autoSpeedLabel.textContent = val.toFixed(1);
+            // If currently playing, restart with new interval
+            if (autoPlayTimer) {
+                clearInterval(autoPlayTimer);
+                autoPlayTimer = null;
+                toggleAutoPlay();
+            }
+        });
+
+        // Mapping UI events
+        const mapResEl = document.getElementById('mapResolution');
+        const mapResLabel = document.getElementById('mapResolutionValue');
+        const mapOpacityEl = document.getElementById('mapOpacity');
+        const mapOpacityLabel = document.getElementById('mapOpacityValue');
+        const mapKeepEl = document.getElementById('mapKeepSec');
+        const mapKeepLabel = document.getElementById('mapKeepSecValue');
+        function refreshMapUI() {
+            if (mapResLabel && mapResEl) mapResLabel.textContent = parseFloat(mapResEl.value).toFixed(2);
+            if (mapOpacityLabel && mapOpacityEl) mapOpacityLabel.textContent = parseFloat(mapOpacityEl.value).toFixed(2);
+            if (mapKeepLabel && mapKeepEl) mapKeepLabel.textContent = String(parseInt(mapKeepEl.value));
+        }
+        mapResEl?.addEventListener('input', () => { refreshMapUI(); if (mappingEnabled) rebuildMapMesh(); });
+        mapOpacityEl?.addEventListener('input', () => { refreshMapUI(); if (mappingEnabled) rebuildMapMesh(); });
+        mapKeepEl?.addEventListener('input', () => { refreshMapUI(); /* decay happens on next cycle update */ });
+
+        // Stub functions for future implementation
+        function calculateDTM() { alert('DTM generation feature coming soon!'); }
+        function classifyPoints() { alert('Auto classification feature coming soon!'); }
+        function detectObjects() { alert('Object detection feature coming soon!'); }
+        function measureDistance() { alert('Distance measurement tool coming soon!'); }
+        function exportData() { alert('Data export feature coming soon!'); }
+        function exportImage() { 
+            const link = document.createElement('a');
+            link.download = 'lidar_screenshot.png';
+            link.href = renderer.domElement.toDataURL();
+            link.click();
+        }
+
+        // Demo loader (wrapper around the existing generator)
+        function loadDemoData() {
+            generateSampleData();
+        }
+
+        // Auto Play
+        function toggleAutoPlay() {
+            const btn = document.getElementById('autoPlayBtn');
+            if (!btn) return;
+            if (autoPlayTimer) {
+                clearInterval(autoPlayTimer);
+                autoPlayTimer = null;
+                btn.textContent = '▶ Play';
+                return;
+            }
+            if (!cycles || cycles.length === 0) return;
+            const speedEl = document.getElementById('autoPlaySpeed');
+            const speed = Math.max(0.1, parseFloat(speedEl?.value || '2'));
+            const intervalMs = 1000 / speed;
+            btn.textContent = '⏸ Pause';
+            autoPlayTimer = setInterval(() => {
+                // Preserve camera
+                const savedPos = camera.position.clone();
+                const savedTarget = new THREE.Vector3(0,0,0);
+                const nextIdx = currentCycleIndex + 1;
+                const loop = document.getElementById('autoPlayLoop')?.checked;
+                if (nextIdx >= cycles.length) {
+                    if (loop) {
+                        showCycle(0);
+                    } else {
+                        toggleAutoPlay();
+                        return;
+                    }
+                } else {
+                    showCycle(nextIdx);
+                }
+                camera.position.copy(savedPos);
+                camera.lookAt(savedTarget);
+            }, intervalMs);
+        }
+
+        // Cycle segmentation and navigation
+        function computeCycles() {
+            cycles = [];
+            currentCycleIndex = -1;
+            if (!originalPolarData || originalPolarData.length === 0) {
+                updateCycleLabel();
+                return;
+            }
+            let lastAngle = null;
+            const WRAP_DROP_DEG = 120; // angle drop > 120° denotes new cycle
+            let current = [];
+            for (const p of originalPolarData) {
+                const angle = parseFloat(p.angle);
+                if (!isFinite(angle)) continue;
+                if (lastAngle !== null) {
+                    const diff = angle - lastAngle;
+                    if (diff < -WRAP_DROP_DEG) {
+                        if (current.length) cycles.push(current);
+                        current = [];
+                    }
+                }
+                current.push(p);
+                lastAngle = angle;
+            }
+            if (current.length) cycles.push(current);
+            currentCycleIndex = cycles.length > 0 ? 0 : -1;
+            updateCycleLabel();
+        }
+
+        function updateCycleLabel() {
+            const label = document.getElementById('cycleLabel');
+            if (!label) return;
+            if (!cycles || cycles.length === 0) {
+                label.textContent = 'Cycle 0/0';
+            } else {
+                label.textContent = `Cycle ${currentCycleIndex + 1}/${cycles.length}`;
+            }
+        }
+
+        function showCycle(index) {
+            if (!cycles || cycles.length === 0) return;
+            // Preserve camera state
+            const savedPos = camera.position.clone();
+            const savedTarget = new THREE.Vector3(0,0,0); // implicit lookAt target is origin in this simple control
+            currentCycleIndex = Math.max(0, Math.min(index, cycles.length - 1));
+            const cyclePolar = cycles[currentCycleIndex];
+
+            const settings = {
+                angleUnit: document.getElementById('angleUnit').value,
+                zeroDirection: document.getElementById('zeroDirection').value,
+                rotationDir: document.getElementById('rotationDir').value,
+                distanceUnit: document.getElementById('distanceUnit').value
+            };
+
+            const points = [];
+            const colors = [];
+            let minD = Infinity, maxD = -Infinity;
+            let minI = Infinity, maxI = -Infinity;
+            for (const p of cyclePolar) {
+                const dMeters = convertDistanceUnit(p.distance, settings.distanceUnit);
+                const cart = polarToCartesian(p.angle, dMeters, settings.angleUnit, settings.zeroDirection, settings.rotationDir);
+                points.push(cart.x, cart.y, cart.z);
+                minD = Math.min(minD, dMeters);
+                maxD = Math.max(maxD, dMeters);
+                if (p.intensity != null && isFinite(p.intensity)) {
+                    minI = Math.min(minI, p.intensity);
+                    maxI = Math.max(maxI, p.intensity);
+                }
+            }
+            const distRange = maxD - minD;
+            const intRange = maxI - minI;
+            for (const p of cyclePolar) {
+                const dMeters = convertDistanceUnit(p.distance, settings.distanceUnit);
+                let t;
+                if (isFinite(intRange) && intRange > 0 && p.intensity != null && isFinite(p.intensity)) {
+                    t = (p.intensity - minI) / intRange;
+                } else if (isFinite(distRange) && distRange > 0) {
+                    t = (dMeters - minD) / distRange;
+                } else {
+                    t = 0.5;
+                }
+                t = Math.max(0, Math.min(1, t));
+                const r = t;
+                const g = 1 - Math.abs(t - 0.5) * 2;
+                const b = 1 - t;
+                colors.push(r, g, b);
+            }
+
+            currentData = {
+                positions: new Float32Array(points),
+                colors: new Float32Array(colors),
+                count: points.length / 3,
+                polarData: cyclePolar,
+                minDistance: isFinite(minD) ? minD : 0,
+                maxDistance: isFinite(maxD) ? maxD : 0,
+                minIntensity: isFinite(minI) ? minI : 0,
+                maxIntensity: isFinite(maxI) ? maxI : 0
+            };
+
+            // Remove existing history clouds
+            scene.children
+                .filter(o => o.isPoints && o.name && o.name.startsWith('historyCloud_'))
+                .forEach(o => scene.remove(o));
+
+            createPointCloud();
+            
+            // Add history clouds if enabled
+            addHistoryClouds();
+            // Update mapping overlay if enabled
+            if (mappingEnabled) updateMapWithCycle(cyclePolar);
+            
+            updateStatistics(lastLoadedFile);
+            updateCycleLabel();
+            
+            // Restore camera state
+            camera.position.copy(savedPos);
+            camera.lookAt(savedTarget);
+        }
+
+        function addHistoryClouds() {
+            const show = document.getElementById('showHistory')?.checked;
+            if (!show || !cycles || cycles.length === 0 || currentCycleIndex < 0) return;
+            const depth = parseInt(document.getElementById('historyDepth').value) || 0;
+            const opacity = parseFloat(document.getElementById('historyOpacity').value) || 0.25;
+            const colorHex = document.getElementById('historyColor').value || '#ffcc00';
+            const color = new THREE.Color(colorHex);
+
+            const settings = {
+                angleUnit: document.getElementById('angleUnit').value,
+                zeroDirection: document.getElementById('zeroDirection').value,
+                rotationDir: document.getElementById('rotationDir').value,
+                distanceUnit: document.getElementById('distanceUnit').value
+            };
+
+            for (let i = 1; i <= depth; i++) {
+                const idx = currentCycleIndex - i;
+                if (idx < 0) break;
+                const cyclePolar = cycles[idx];
+                if (!cyclePolar || cyclePolar.length === 0) continue;
+
+                const positions = [];
+                for (const p of cyclePolar) {
+                    const dMeters = convertDistanceUnit(p.distance, settings.distanceUnit);
+                    const cart = polarToCartesian(p.angle, dMeters, settings.angleUnit, settings.zeroDirection, settings.rotationDir);
+                    positions.push(cart.x, cart.y, cart.z);
+                }
+                const geom = new THREE.BufferGeometry();
+                geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+                const colArr = new Float32Array((positions.length / 3) * 3);
+                for (let c = 0; c < colArr.length; c += 3) {
+                    colArr[c] = color.r; colArr[c+1] = color.g; colArr[c+2] = color.b;
+                }
+                geom.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+                const mat = new THREE.PointsMaterial({ size: parseFloat(document.getElementById('pointSize').value), vertexColors: true, opacity: opacity, transparent: true, depthWrite: false });
+                const cloud = new THREE.Points(geom, mat);
+                cloud.name = `historyCloud_${idx}`;
+                scene.add(cloud);
+            }
+        }
+
+        function prevCycle() {
+            if (!cycles || cycles.length === 0) return;
+            const idx = (currentCycleIndex - 1 + cycles.length) % cycles.length;
+            showCycle(idx);
+        }
+
+        function nextCycle() {
+            if (!cycles || cycles.length === 0) return;
+            const idx = (currentCycleIndex + 1) % cycles.length;
+            showCycle(idx);
+        }
+
+        // Mapping (2D accumulation)
+        function toggleMapping() {
+            mappingEnabled = !mappingEnabled;
+            const btn = document.getElementById('mapToggleBtn');
+            if (btn) btn.textContent = mappingEnabled ? 'Stop Mapping' : 'Start Mapping';
+            if (!mappingEnabled) return;
+            // Initialize map if first time
+            if (!mapMesh) {
+                rebuildMapMesh();
+            }
+        }
+
+        function clearMap() {
+            mapGrid.clear();
+            if (mapMesh) {
+                scene.remove(mapMesh);
+                mapMesh.geometry.dispose();
+                mapMesh.material.dispose();
+                mapMesh = null;
+            }
+            if (mappingEnabled) rebuildMapMesh();
+        }
+
+        function updateMapWithCycle(cyclePolar) {
+            // Parameters
+            const res = parseFloat(document.getElementById('mapResolution').value) || 0.1;
+            const keepSec = parseInt(document.getElementById('mapKeepSec').value) || 0;
+            const now = performance.now() / 1000.0;
+            const minConf = parseFloat(document.getElementById('mapMinConf').value) || 0;
+            const minDistGate = parseFloat(document.getElementById('mapMinDistance').value);
+            const maxDistGate = parseFloat(document.getElementById('mapMaxDistance').value);
+            const settings = {
+                angleUnit: document.getElementById('angleUnit').value,
+                zeroDirection: document.getElementById('zeroDirection').value,
+                rotationDir: document.getElementById('rotationDir').value,
+                distanceUnit: document.getElementById('distanceUnit').value
+            };
+
+            // Decay old cells if keepSec > 0
+            if (keepSec > 0 && mapGrid.size > 0) {
+                const cutoff = now - keepSec;
+                for (const [key, val] of mapGrid) {
+                    if (val.ts < cutoff) mapGrid.delete(key);
+                }
+            }
+
+            // Accumulate current cycle with basic gating
+            for (const p of cyclePolar) {
+                if (p.intensity != null && isFinite(p.intensity) && p.intensity < minConf) continue;
+                const dMeters = convertDistanceUnit(p.distance, settings.distanceUnit);
+                if (isFinite(minDistGate) && dMeters < minDistGate) continue;
+                if (isFinite(maxDistGate) && dMeters > maxDistGate) continue;
+                const cart = polarToCartesian(p.angle, dMeters, settings.angleUnit, settings.zeroDirection, settings.rotationDir);
+                const ix = Math.floor(cart.x / res);
+                const iy = Math.floor(cart.y / res);
+                const k = `${ix},${iy}`;
+                const prev = mapGrid.get(k);
+                if (prev) {
+                    prev.count = Math.min(prev.count + 1, 255);
+                    prev.ts = now;
+                } else {
+                    mapGrid.set(k, { ts: now, count: 1 });
+                }
+            }
+
+            // Rebuild mesh
+            rebuildMapMesh();
+        }
+
+        function rebuildMapMesh() {
+            // Remove previous mesh
+            if (mapMesh) {
+                scene.remove(mapMesh);
+                mapMesh.geometry.dispose();
+                mapMesh.material.dispose();
+                mapMesh = null;
+            }
+            if (!mappingEnabled || mapGrid.size === 0) return;
+
+            const res = parseFloat(document.getElementById('mapResolution').value) || 0.1;
+            const opacity = parseFloat(document.getElementById('mapOpacity').value) || 0.6;
+            const colorHex = document.getElementById('mapColor').value || '#00ffff';
+            const baseColor = new THREE.Color(colorHex);
+            const minHits = parseInt(document.getElementById('mapMinHits').value) || 1;
+            const neighborReq = parseInt(document.getElementById('mapNeighbor').value) || 0;
+
+            // Build quads per occupied cell
+            const positions = [];
+            const colors = [];
+            const indices = [];
+            let vertIndex = 0;
+            for (const [key, val] of mapGrid) {
+                if (val.count < minHits) continue;
+                if (neighborReq > 0) {
+                    const [ixStrN, iyStrN] = key.split(',');
+                    const ixN = parseInt(ixStrN, 10);
+                    const iyN = parseInt(iyStrN, 10);
+                    let neighbors = 0;
+                    for (let dx = -1; dx <= 1; dx++) {
+                        for (let dy = -1; dy <= 1; dy++) {
+                            if (dx === 0 && dy === 0) continue;
+                            if (mapGrid.has(`${ixN + dx},${iyN + dy}`)) neighbors++;
+                        }
+                    }
+                    if (neighbors < neighborReq) continue;
+                }
+                const [ixStr, iyStr] = key.split(',');
+                const ix = parseInt(ixStr, 10);
+                const iy = parseInt(iyStr, 10);
+                const x = ix * res;
+                const y = iy * res;
+                const half = res * 0.5;
+                // Square centered in cell
+                const v = [
+                    [x - half, y - half, 0],
+                    [x + half, y - half, 0],
+                    [x + half, y + half, 0],
+                    [x - half, y + half, 0]
+                ];
+                positions.push(
+                    v[0][0], v[0][1], v[0][2],
+                    v[1][0], v[1][1], v[1][2],
+                    v[2][0], v[2][1], v[2][2],
+                    v[3][0], v[3][1], v[3][2]
+                );
+                // Color by count (simple brightness scale)
+                const t = Math.min(val.count / 10, 1);
+                const r = THREE.MathUtils.lerp(0, baseColor.r, t);
+                const g = THREE.MathUtils.lerp(0, baseColor.g, t);
+                const b = THREE.MathUtils.lerp(0, baseColor.b, t);
+                for (let i = 0; i < 4; i++) colors.push(r, g, b);
+                // Two triangles
+                indices.push(
+                    vertIndex, vertIndex + 1, vertIndex + 2,
+                    vertIndex, vertIndex + 2, vertIndex + 3
+                );
+                vertIndex += 4;
+            }
+
+            const geom = new THREE.BufferGeometry();
+            geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geom.setIndex(indices);
+            const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: opacity });
+            mapMesh = new THREE.Mesh(geom, mat);
+            mapMesh.name = 'mapMesh2D';
+            scene.add(mapMesh);
+        }
+
+        // File handling
+        document.getElementById('fileInput').addEventListener('change', handleFileSelect);
+        
+        const dropZone = document.getElementById('dropZone');
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+        
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('dragover');
+        });
+        
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            handleFileSelect({ target: { files: e.dataTransfer.files } });
+        });
+
+    function handleFileSelect(event) {
+            const files = event.target.files;
+            if (files.length > 0) {
+                const file = files[0];
+                if (file.name.toLowerCase().endsWith('.csv') || file.name.toLowerCase().endsWith('.txt')) {
+            loadCSVFile(file);
+                } else {
+                    alert('Please select a CSV or TXT file containing polar coordinate LiDAR data.');
+                }
+            }
+        }
+
+        async function loadCSVFile(file) {
+            showLoading(true);
+            
+            try {
+                const text = await file.text();
+                const data = await parseCSVData(text);
+                
+                currentData = data;
+                originalPolarData = [...data.polarData];
+                lastLoadedFile = file;
+
+                // Build cycles and show first if present
+                computeCycles();
+                if (cycles.length > 0) {
+                    showCycle(0);
+                } else {
+                    createPointCloud();
+                    updateStatistics(file);
+                }
+                
+                // Update filter ranges
+                document.getElementById('minDistance').placeholder = `Min (${data.minDistance.toFixed(1)})`;
+                document.getElementById('maxDistance').placeholder = `Max (${data.maxDistance.toFixed(1)})`;
+                document.getElementById('minAngle').placeholder = 'Min (0)';
+                document.getElementById('maxAngle').placeholder = 'Max (360)';
+                
+                showLoading(false);
+            } catch (error) {
+                console.error('Error loading CSV:', error);
+                alert(`Error loading CSV file: ${error.message}`);
+                showLoading(false);
+            }
+        }
+
+        function applyFilters() {
+            if (!originalPolarData) return;
+            
+            const minDist = parseFloat(document.getElementById('minDistance').value) || -Infinity;
+            const maxDist = parseFloat(document.getElementById('maxDistance').value) || Infinity;
+            const minAng = parseFloat(document.getElementById('minAngle').value) || -Infinity;
+            const maxAng = parseFloat(document.getElementById('maxAngle').value) || Infinity;
+            
+            const filteredPolar = originalPolarData.filter(point => 
+                point.distance >= minDist && point.distance <= maxDist &&
+                point.angle >= minAng && point.angle <= maxAng
+            );
+            
+            if (filteredPolar.length === 0) {
+                alert('No points match the filter criteria.');
+                return;
+            }
+            
+            // Convert filtered data to cartesian
+            const points = [];
+            const colors = [];
+            
+            const settings = {
+                angleUnit: document.getElementById('angleUnit').value,
+                zeroDirection: document.getElementById('zeroDirection').value,
+                rotationDir: document.getElementById('rotationDir').value,
+                distanceUnit: document.getElementById('distanceUnit').value
+            };
+            
+            let minDistance = Infinity, maxDistance = -Infinity;
+            const distances = [];
+            
+            for (const polarPoint of filteredPolar) {
+                const distanceMeters = convertDistanceUnit(polarPoint.distance, settings.distanceUnit);
+                const cart = polarToCartesian(polarPoint.angle, distanceMeters, settings.angleUnit, 
+                                            settings.zeroDirection, settings.rotationDir);
+                
+                points.push(cart.x, cart.y, cart.z);
+                distances.push(distanceMeters);
+                minDistance = Math.min(minDistance, distanceMeters);
+                maxDistance = Math.max(maxDistance, distanceMeters);
+            }
+            
+            // Generate colors
+            for (const distance of distances) {
+                const colorValue = (distance - minDistance) / (maxDistance - minDistance);
+                colors.push(
+                    colorValue,
+                    1 - Math.abs(colorValue - 0.5) * 2,
+                    1 - colorValue
+                );
+            }
+            
+            currentData = {
+                positions: new Float32Array(points),
+                colors: new Float32Array(colors),
+                count: points.length / 3,
+                polarData: filteredPolar,
+                minDistance,
+                maxDistance,
+                minIntensity: currentData.minIntensity,
+                maxIntensity: currentData.maxIntensity
+            };
+            
+            createPointCloud();
+            updateStatistics();
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            const container = document.querySelector('.main-view');
+            if (camera && camera.isOrthographicCamera) {
+                const val = parseFloat(document.getElementById('orthoSize').value || '200');
+                const aspect = container.clientWidth / container.clientHeight;
+                camera.left = -val * aspect;
+                camera.right = val * aspect;
+                camera.top = val;
+                camera.bottom = -val;
+                camera.updateProjectionMatrix();
+            } else {
+                camera.aspect = container.clientWidth / container.clientHeight;
+                camera.updateProjectionMatrix();
+            }
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        // Keyboard: cycle navigation
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft') {
+                prevCycle();
+            } else if (e.key === 'ArrowRight') {
+                nextCycle();
+            }
+        });
+
+        // Initialize
+        initThreeJS();
+    </script>
+</body>
+</html>

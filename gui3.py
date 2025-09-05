@@ -25,7 +25,7 @@ ANGLE_BINS = int(360 / ANGLE_RESOLUTION)
 DISTANCE_BINS = int(MAX_DISPLAY_DISTANCE / DISTANCE_RESOLUTION)
 DEFAULT_PERSISTENCE_THRESHOLD = 5
 
-# --- LiDAR Packet Parsing Logic (from main.py) ---
+# --- LiDAR Packet Parsing Logic ---
 PACKET_SIZE = 47
 HEADER = b'\x54\x2c'
 
@@ -33,19 +33,23 @@ def parse_ld19_packet(packet):
     """
     Parse a 47-byte LD19 packet and return a list of (angle, distance, confidence) tuples.
     """
+    # This parsing logic is based on the provided GUI script.
     if len(packet) != PACKET_SIZE:
         return None, None
     
     try:
+        # Unpack the entire packet structure according to a common LD19 format
         header, ver_len, speed, start_angle, _, end_angle, _, timestamp, _ = struct.unpack('<HHH H 12s H 12s H B', packet)
         
         if header != 0x2c54:
             return None, None
             
         points = []
+        # Handle angle wrap-around for calculation
         angle_diff = (end_angle - start_angle) if end_angle > start_angle else (end_angle + 36000 - start_angle)
         step = angle_diff / 11.0 if angle_diff > 0 else 0
 
+        # Extract the 12 data points from the packet
         for i in range(12):
             offset = 10 + i * 3
             dist, conf = struct.unpack_from('<HB', packet, offset)
@@ -101,7 +105,7 @@ class LidarGUI:
         main_pane = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
         main_pane.pack(fill=tk.BOTH, expand=True)
 
-        left_frame = ttk.Frame(main_pane, width=450) # Increased width for new controls
+        left_frame = ttk.Frame(main_pane, width=450)
         main_pane.add(left_frame, weight=1)
 
         graph_frame = ttk.Frame(main_pane, width=750)
@@ -128,7 +132,13 @@ class LidarGUI:
         self.com_port_var = tk.StringVar()
         ports = [port.device for port in serial.tools.list_ports.comports()]
         self.com_port_combo = ttk.Combobox(live_controls, textvariable=self.com_port_var, values=ports, width=15)
-        if ports: self.com_port_combo.current(0)
+        
+        # Set default port to COM4 if available, otherwise select the first port
+        if 'COM4' in ports:
+            self.com_port_var.set('COM4')
+        elif ports:
+            self.com_port_combo.current(0)
+            
         self.com_port_combo.pack(side=tk.LEFT, padx=5, pady=5)
         self.btn_live_toggle = ttk.Button(live_controls, text="Start Live Feed", command=self.toggle_live_feed)
         self.btn_live_toggle.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5, pady=5)
@@ -199,7 +209,6 @@ class LidarGUI:
         self.current_scatter = self.ax.scatter([], [], s=5, c='blue', label='Current Scan')
         self.persistent_scatter = self.ax.scatter([], [], s=15, c='red', marker='x', label='Persistent Points') # New artist
         self.ax.legend(loc='upper right', bbox_to_anchor=(1.15, 1.15))
-
 
     def load_csv_data(self):
         if self.live_mode: self.stop_live_feed()
@@ -363,6 +372,7 @@ class LidarGUI:
                 points, speed = parse_ld19_packet(packet)
                 if points:
                     current_angle = points[0][0]
+                    # Check for a new 360-degree scan completion
                     if current_angle < last_angle and current_scan:
                         df = pd.DataFrame(current_scan, columns=['angle', 'distance', 'confidence'])
                         df['timestamp'] = time.time()
